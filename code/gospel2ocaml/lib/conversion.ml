@@ -116,7 +116,12 @@ and term2expr (t: term) =
     | Tfalse -> Sexp_construct (mk_longident_loc "false" , None)
     | Tconst (Pconst_integer (n, s)) ->
         Sexp_constant (Pconst_integer (n, s))
-    | Tconst _ -> assert false (* TODO *)
+    | Tconst (Pconst_string (s, l, o)) ->
+        Sexp_constant (Pconst_string (s, l, o))
+    | Tconst (Pconst_float (f, o)) ->
+        Sexp_constant (Pconst_float (f, o))
+    | Tconst (Pconst_char c) ->
+        Sexp_constant (Pconst_char c)
     | Tpreid x -> Sexp_ident (qualid2longident x)
     | Tidapp (x, tl) -> Sexp_apply (mk_id x, no_label (List.map term2expr tl))
     | Tfield (t, q) -> Sexp_field (term2expr t, qualid2longident q)
