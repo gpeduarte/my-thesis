@@ -1,3 +1,31 @@
 (library
- (libraries gospel ppxlib ppxlib.ast)
- (name gospel2ocaml))
+ (public_name gospel2ocaml)
+ (preprocess
+  (pps ppx_deriving.show))
+ (libraries
+  gospel
+  ocaml-compiler-libs.shadow
+  fmt
+  findlib
+  ppxlib
+  ppxlib.ast)
+ (modules_without_implementation parse_uast))
+
+(rule
+ (alias fmt)
+ (enabled_if %{bin-available:ex})
+ (action
+  (progn
+   (run
+    ex
+    -u
+    NONE
+    -n
+    %{dep:pps.mll}
+    -c
+    "g/^{/+,/^}$/-!ocamlformat --impl -m 78 - | sed 's/^./  &/'"
+    -c
+    "g/ {$/+,/^    }$/-!ocamlformat --impl -m 74 - | sed 's/^./      &/'"
+    -c
+    "wq! pps.formatted.mll")
+   (diff? pps.mll pps.formatted.mll))))

@@ -3,6 +3,7 @@ open Ppxlib
 open Gospel
 open Uast
 open Location
+open Preid
 
 exception Translation_error of Location.t
 
@@ -162,7 +163,7 @@ and s_expression_desc (expr: s_expression_desc) =
   | Sexp_while (e1, e2, Some spec) ->
     let cl = List.map term2expr spec.loop_checks_invariant in
     let cl = List.map exp2assert cl in
-    let e2 = List.fold_left exp2seq e2 (List.rev cl) in
+    let e2 = List.fold_left exp2seq e2 (List.rev cl) ins
     let e2 = List.fold_left exp2seq_rev e2 cl in
     Sexp_while (e1, e2, Some spec)
   | Sexp_for (p, e1, e2, df, e3, None) -> Sexp_for (p, e1, e2, df, e3, None)

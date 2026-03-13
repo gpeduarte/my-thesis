@@ -8,8 +8,12 @@
 (*  (as described in file LICENSE enclosed).                              *)
 (**************************************************************************)
 
-open Parse_uast
+open Preid
+open Conversion
 open Utils.Fmt
+open Gospel
+open Uast
+open Parse_uast
 
 (* Identifiers *)
 
@@ -78,7 +82,7 @@ let constant fmt = function
   | Pconst_char c -> pp fmt "%C" c
 
 let is_symbol ~prefix = function
-  | Tvar (Qid v) when prefix = v.pid_fixity -> true
+  | Tvar (Qid v) -> true
   | _ -> false
 
 let is_infix = is_symbol ~prefix:Infix
@@ -346,3 +350,17 @@ and signature fmt x =
   Format.pp_open_hovbox fmt 2;
   newline fmt ();
   list ~sep:(newline ++ newline) signature_item fmt x
+
+let rec print_sexp fmt (e : s_expression) = 
+  match e.spexp_desc with
+    | Sexp_construct (q, None) -> pp fmt "%a" qualid q
+    | Sexp_constant c -> pp fmt "%a" constant c
+    | Sexp_ident id -> pp fmt "%a" qualid id
+    | Sexp_tuple l -> pp fmt "(%a)" (list ~sep:comma print_sexp) l
+    | Sexp_apply (f, args) -> pp fmt "%a@ @[%a@]" print_sexp f (list ~sep:comma print_sexp) args
+    | Sexp_field (q, e) -> pp fmt "@[%a =@ %a@]" qualid q print_sexp e
+    | Sexp_ifthenelse (e1, e2, e3) -> pp fmt "if %a then %a else %a" print_sexp e1 print_sexp e2 print_sexp e3
+    | Sexp_let (id, e1, e2) -> pp fmt "let %a = %a in %a" Preid.pp id print_sexp e1 print_sexp e2
+    | Sexp_match (e, cases) -> pp fmt "match %a with %a" print_sexp e (list ~sep:pipe (fun fmt (p, e) -> pp fmt "%a -> %a" pat p print_sexp e)) cases
+    | Sexp_tuple l -> pp fmt "(%a)" (list ~sep:comma print_sexp) l
+    | Sexp_record (l, _) -> pp fmt "{%a}" (list ~sep:semi print_sexp) l
