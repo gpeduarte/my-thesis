@@ -20,7 +20,6 @@ let fname_out =
 
 let () =
   let open Format in
-  let open Upretty_printer in
   let cout = open_out fname_out in
   let fout = formatter_of_out_channel cout in
-  fprintf fout "%a@." s_structure translated_ocam_file
+  fprintf fout "%a@." Uast_printer.s_structure translated_ocam_file

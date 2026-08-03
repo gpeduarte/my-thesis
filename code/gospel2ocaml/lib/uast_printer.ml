@@ -9,8 +9,8 @@
 (**************************************************************************)
 
 open Preid
-open Conversion
 open Utils.Fmt
+open Ppxlib
 open Gospel
 open Uast
 open Parse_uast
@@ -81,8 +81,8 @@ let constant fmt = function
   | Pconst_string (s, _) -> pp fmt "%S" s
   | Pconst_char c -> pp fmt "%C" c
 
-let is_symbol ~prefix = function
-  | Tvar (Qid v) -> true
+let is_symbol ~prefix:_ = function
+  | Tvar (Qid _) -> true
   | _ -> false
 
 let is_infix = is_symbol ~prefix:Infix
@@ -351,16 +351,98 @@ and signature fmt x =
   newline fmt ();
   list ~sep:(newline ++ newline) signature_item fmt x
 
-let rec print_sexp fmt (e : s_expression) = 
+let rec longident fmt = function
+  | Longident.Lident s -> string fmt s
+  | Longident.Ldot (l, s) -> pp fmt "%a.%s" longident l s
+  | Longident.Lapply (l1, l2) -> pp fmt "%a(%a)" longident l1 longident l2
+
+let longident_loc fmt q = longident fmt q.txt
+
+let arg_label fmt = function
+  | Nolabel -> ()
+  | Labelled l -> pp fmt "~%s:" l
+  | Optional l -> pp fmt "?%s:" l
+
+let pipe fmt () = pp fmt "@ | "
+
+let ocaml_constant fmt (c : Parsetree.constant) =
+  match c with
+  | Pconst_integer (n, None) -> pp fmt "%s" n
+  | Pconst_integer (n, Some c) -> pp fmt "%s%c" n c
+  | Pconst_char c -> pp fmt "%C" c
+  | Pconst_string (s, _, None) -> pp fmt "%S" s
+  | Pconst_string (s, _, Some delim) -> pp fmt "{%s|%s|%s}" delim s delim
+  | Pconst_float (n, None) -> pp fmt "%s" n
+  | Pconst_float (n, Some c) -> pp fmt "%s%c" n c
+
+let rec print_sexp fmt (e : s_expression) =
+  let print_arg fmt (lbl, e) = pp fmt "%a%a" arg_label lbl print_sexp e in
+  let print_binding fmt vb =
+    pp fmt "%a =@ %a" Pprintast.pattern vb.spvb_pat print_sexp vb.spvb_expr
+  in
+  let print_case fmt case =
+    match case.spc_guard with
+    | None ->
+        pp fmt "%a ->@ %a" Pprintast.pattern case.spc_lhs print_sexp
+          case.spc_rhs
+    | Some guard ->
+        pp fmt "%a when %a ->@ %a" Pprintast.pattern case.spc_lhs print_sexp
+          guard print_sexp case.spc_rhs
+  in
   match e.spexp_desc with
-    | Sexp_construct (q, None) -> pp fmt "%a" qualid q
-    | Sexp_constant c -> pp fmt "%a" constant c
-    | Sexp_ident id -> pp fmt "%a" qualid id
-    | Sexp_tuple l -> pp fmt "(%a)" (list ~sep:comma print_sexp) l
-    | Sexp_apply (f, args) -> pp fmt "%a@ @[%a@]" print_sexp f (list ~sep:comma print_sexp) args
-    | Sexp_field (q, e) -> pp fmt "@[%a =@ %a@]" qualid q print_sexp e
-    | Sexp_ifthenelse (e1, e2, e3) -> pp fmt "if %a then %a else %a" print_sexp e1 print_sexp e2 print_sexp e3
-    | Sexp_let (id, e1, e2) -> pp fmt "let %a = %a in %a" Preid.pp id print_sexp e1 print_sexp e2
-    | Sexp_match (e, cases) -> pp fmt "match %a with %a" print_sexp e (list ~sep:pipe (fun fmt (p, e) -> pp fmt "%a -> %a" pat p print_sexp e)) cases
-    | Sexp_tuple l -> pp fmt "(%a)" (list ~sep:comma print_sexp) l
-    | Sexp_record (l, _) -> pp fmt "{%a}" (list ~sep:semi print_sexp) l
+  | Sexp_construct (q, None) -> pp fmt "%a" longident_loc q
+  | Sexp_construct (q, Some e) -> pp fmt "%a@ %a" longident_loc q print_sexp e
+  | Sexp_constant c -> pp fmt "%a" ocaml_constant c
+  | Sexp_ident id -> pp fmt "%a" longident_loc id
+  | Sexp_tuple l -> pp fmt "(%a)" (list ~sep:comma print_sexp) l
+  | Sexp_apply (f, args) ->
+      pp fmt "%a@ @[%a@]" print_sexp f (list ~sep:sp print_arg) args
+  | Sexp_field (e, q) -> pp fmt "%a.%a" print_sexp e longident_loc q
+  | Sexp_ifthenelse (e1, e2, None) ->
+      pp fmt "if %a then %a" print_sexp e1 print_sexp e2
+  | Sexp_ifthenelse (e1, e2, Some e3) ->
+      pp fmt "if %a then %a else %a" print_sexp e1 print_sexp e2 print_sexp e3
+  | Sexp_let (rec_flag, bindings, e) ->
+      let kw = match rec_flag with Nonrecursive -> "let" | Recursive -> "let rec" in
+      pp fmt "%s %a in@ %a" kw (list ~sep:(fun fmt () -> pp fmt "@ and ") print_binding)
+        bindings print_sexp e
+  | Sexp_match (e, cases) ->
+      pp fmt "match %a with@ %a" print_sexp e (list ~sep:pipe print_case) cases
+  | Sexp_record (fields, base) ->
+      let print_field fmt (q, e) =
+        pp fmt "%a =@ %a" longident_loc q print_sexp e
+      in
+      let print_base fmt = function
+        | None -> ()
+        | Some e -> pp fmt "%a with@ " print_sexp e
+      in
+      pp fmt "{%a%a}" print_base base (list ~sep:semi print_field) fields
+  | Sexp_sequence (e1, e2) -> pp fmt "%a;@ %a" print_sexp e1 print_sexp e2
+  | Sexp_assert e -> pp fmt "assert (%a)" print_sexp e
+  | _ -> pp fmt "<expr>"
+
+let s_value_binding fmt (vb : Uast.s_value_binding) =
+  pp fmt "%a =@ %a" Pprintast.pattern vb.spvb_pat print_sexp vb.spvb_expr
+
+let rec s_module_expr fmt (m : Uast.s_module_expr) =
+  match m.spmod_desc with
+  | Smod_ident q -> longident_loc fmt q
+  | Smod_structure s -> pp fmt "struct@\n%a@\nend" s_structure s
+  | _ -> pp fmt "<module-expr>"
+
+and s_structure_item fmt (item : Uast.s_structure_item) =
+  match item.sstr_desc with
+  | Str_eval (e, _) -> print_sexp fmt e
+  | Str_value (rec_flag, bindings) ->
+      let kw = match rec_flag with Nonrecursive -> "let" | Recursive -> "let rec" in
+      pp fmt "%s %a" kw
+        (list ~sep:(fun fmt () -> pp fmt "@ and ") s_value_binding)
+        bindings
+  | Str_module mb ->
+      let name = Option.value ~default:"_" mb.spmb_name.txt in
+      pp fmt "module %s =@ %a" name s_module_expr mb.spmb_expr
+  | Str_attribute _ -> ()
+  | _ -> pp fmt "<structure-item>"
+
+and s_structure fmt (s : Uast.s_structure) =
+  list ~sep:(newline ++ newline) s_structure_item fmt s

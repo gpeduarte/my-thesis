@@ -1,0 +1,1 @@
+../../../../default/lib/gospel2ocaml.ml-gen

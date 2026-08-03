@@ -158,21 +158,74 @@ and s_expression_desc (expr: s_expression_desc) =
   let exp2assert e = { e with spexp_desc = Sexp_assert e } in
   let exp2seq e c = { e with spexp_desc = Sexp_sequence (c, e) } in
   let exp2seq_rev e c = { e with spexp_desc = Sexp_sequence (e, c) } in
+  let map_case case =
+    { case with
+      spc_guard = Option.map s_expression case.spc_guard;
+      spc_rhs = s_expression case.spc_rhs; }
+  in
+  let map_arg (label, expr) = (label, s_expression expr) in
+  let map_field (field, expr) = (field, s_expression expr) in
   match expr with
-  | Sexp_while (e1, e2, None) -> Sexp_while (e1, e2, None)
+  | Sexp_let (rec_flag, bindings, body) ->
+    Sexp_let (rec_flag, List.map s_value_binding bindings, s_expression body)
+  | Sexp_function cases -> Sexp_function (List.map map_case cases)
+  | Sexp_fun (label, default, pat, body, spec) ->
+    Sexp_fun (label, Option.map s_expression default, pat, s_expression body, spec)
+  | Sexp_apply (fn, args) -> Sexp_apply (s_expression fn, List.map map_arg args)
+  | Sexp_match (expr, cases) ->
+    Sexp_match (s_expression expr, List.map map_case cases)
+  | Sexp_try (expr, cases) ->
+    Sexp_try (s_expression expr, List.map map_case cases)
+  | Sexp_tuple exprs -> Sexp_tuple (List.map s_expression exprs)
+  | Sexp_construct (constructor, expr) ->
+    Sexp_construct (constructor, Option.map s_expression expr)
+  | Sexp_variant (label, expr) ->
+    Sexp_variant (label, Option.map s_expression expr)
+  | Sexp_record (fields, base) ->
+    Sexp_record (List.map map_field fields, Option.map s_expression base)
+  | Sexp_field (expr, field) -> Sexp_field (s_expression expr, field)
+  | Sexp_setfield (target, field, value) ->
+    Sexp_setfield (s_expression target, field, s_expression value)
+  | Sexp_array exprs -> Sexp_array (List.map s_expression exprs)
+  | Sexp_ifthenelse (condition, then_, else_) ->
+    Sexp_ifthenelse
+      (s_expression condition, s_expression then_, Option.map s_expression else_)
+  | Sexp_sequence (first, second) ->
+    Sexp_sequence (s_expression first, s_expression second)
+  | Sexp_while (e1, e2, None) ->
+    Sexp_while (s_expression e1, s_expression e2, None)
   | Sexp_while (e1, e2, Some spec) ->
-    let cl = List.map term2expr spec.loop_checks_invariant in
+    let e2 = s_expression e2 in
+    let invariants = spec.loop_invariant @ spec.loop_checks_invariant in
+    let cl = List.map term2expr invariants in
     let cl = List.map exp2assert cl in
-    let e2 = List.fold_left exp2seq e2 (List.rev cl) ins
+    let e2 = List.fold_left exp2seq e2 (List.rev cl) in
     let e2 = List.fold_left exp2seq_rev e2 cl in
-    Sexp_while (e1, e2, Some spec)
-  | Sexp_for (p, e1, e2, df, e3, None) -> Sexp_for (p, e1, e2, df, e3, None)
+    Sexp_while (s_expression e1, e2, Some spec)
+  | Sexp_for (p, e1, e2, df, e3, None) ->
+    Sexp_for (p, s_expression e1, s_expression e2, df, s_expression e3, None)
   | Sexp_for (p, e1, e2, df, e3, Some spec) ->
-    let cl = List.map term2expr spec.loop_checks_invariant in
+    let e3 = s_expression e3 in
+    let invariants = spec.loop_invariant @ spec.loop_checks_invariant in
+    let cl = List.map term2expr invariants in
     let cl = List.map exp2assert cl in
     let e3 = List.fold_left exp2seq e3 (List.rev cl) in
     let e3 = List.fold_left exp2seq_rev e3 cl in
-    Sexp_for (p, e1, e2, df, e3, Some spec)
+    Sexp_for (p, s_expression e1, s_expression e2, df, e3, Some spec)
+  | Sexp_constraint (expr, ty) -> Sexp_constraint (s_expression expr, ty)
+  | Sexp_coerce (expr, from_ty, to_ty) ->
+    Sexp_coerce (s_expression expr, from_ty, to_ty)
+  | Sexp_send (expr, label) -> Sexp_send (s_expression expr, label)
+  | Sexp_setinstvar (label, expr) -> Sexp_setinstvar (label, s_expression expr)
+  | Sexp_override fields -> Sexp_override (List.map map_field fields)
+  | Sexp_letmodule (name, module_expr, body) ->
+    Sexp_letmodule (name, module_expr, s_expression body)
+  | Sexp_letexception (exn, body) -> Sexp_letexception (exn, s_expression body)
+  | Sexp_assert expr -> Sexp_assert (s_expression expr)
+  | Sexp_lazy expr -> Sexp_lazy (s_expression expr)
+  | Sexp_poly (expr, ty) -> Sexp_poly (s_expression expr, ty)
+  | Sexp_newtype (name, expr) -> Sexp_newtype (name, s_expression expr)
+  | Sexp_open (open_, expr) -> Sexp_open (open_, s_expression expr)
   | e -> e
 
 and s_expression (expr: s_expression) =
